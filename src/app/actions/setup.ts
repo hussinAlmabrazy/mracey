@@ -31,7 +31,7 @@ function safeClose(client: ReturnType<typeof createClient>): void {
 export type SetupState = { error?: string } | undefined;
 
 const DB_DOWN_MSG =
-  "لا يمكن الاتصال بقاعدة البيانات — تأكد من إضافة TURSO_DATABASE_URL و TURSO_AUTH_TOKEN في Vercel → Settings → Environment Variables ثم أعد النشر (Redeploy)";
+  "لا يمكن الاتصال بقاعدة البيانات — تأكد من إضافة TURSO_DATABASE_URL و TURSO_AUTH_TOKEN في إعدادات الاستضافة (Vercel: Settings → Environment Variables | Netlify: Project configuration → Environment variables) ثم أعد النشر";
 
 /** استعادة كاملة من ملف dump.sql (مخطط + كل البيانات) */
 export async function restoreFromDump(
@@ -74,7 +74,7 @@ export async function restoreFromDump(
     console.error("[setup] فشل تنفيذ النسخة الاحتياطية:", e);
     return {
       error:
-        "فشل تنفيذ النسخة الاحتياطية — المحاولة تبدأ من حالة نظيفة تلقائياً، جرّب مرة أخرى وتأكد من ضبط متغيرات قاعدة البيانات في Vercel",
+        "فشل تنفيذ النسخة الاحتياطية — المحاولة تبدأ من حالة نظيفة تلقائياً، جرّب مرة أخرى وتأكد من ضبط متغيرات قاعدة البيانات في مزوّد الاستضافة",
     };
   }
 

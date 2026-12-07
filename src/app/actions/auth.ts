@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { setUserSession, clearUserSession, verifyPassword, setCustomerSession, clearCustomerSession, hashPassword } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { sanitizeWaPhone, waMeUrl } from "@/lib/wa-link";
+import { isMailConfigured, isMailDebug, sendMail, buildOtpEmail, describeMailFailure } from "@/lib/mailer";
 import { DEFAULT_TEMPLATES } from "@/lib/seed-data";
 
 export type LoginState = { error?: string } | undefined;
@@ -67,6 +68,7 @@ export async function activateOffice(_prev: LoginState, formData: FormData): Pro
   const name = String(formData.get("name") || "").trim();
   const password = String(formData.get("password") || "");
   if (!key || !email || !name || !password) return { error: "يرجى تعبئة جميع الحقول" };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "يرجى إدخال بريد إلكتروني صحيح (مثل name@office.ye)" };
   if (password.length < 8) return { error: "كلمة المرور يجب أن تكون 8 أحرف على الأقل" };
 
   const license = await db.license.findUnique({ where: { key }, include: { office: true } });
@@ -79,37 +81,51 @@ export async function activateOffice(_prev: LoginState, formData: FormData): Pro
 
   const now = new Date();
   const endDate = new Date(now.getTime() + license.durationDays * 86400000);
-  await db.$transaction(async (tx) => {
-    const office = await tx.office.update({
-      where: { id: license.officeId },
-      data: { status: "ACTIVE", managerName: name, email },
-    });
-    await tx.license.update({
-      where: { id: license.id },
-      data: { status: "ACTIVE", startDate: now, endDate, activatedAt: now },
-    });
-    await tx.user.create({
-      data: { officeId: office.id, email, name, role: "OFFICE_ADMIN", passwordHash: await hashPassword(password), isActive: true },
-    });
-    // قوالب الإشعارات الافتراضية للمكتب
+
+  // كتابات متتابعة بلا معاملة تفاعلية: معاملات Prisma التفاعلية غير موثوقة
+  // عبر Turso على HTTP (تعليم Hrana عبر طلبات متعددة — الفشل شائع)، والمنصة
+  // تنفّذ الخطوات الحرجة واحدة واحدة مع تعويض رجعي إن فشل أي منها
+  let userId: string | null = null;
+  try {
+    userId = (
+      await db.user.create({
+        data: { officeId: license.officeId, email, name, role: "OFFICE_ADMIN", passwordHash: await hashPassword(password), isActive: true },
+      })
+    ).id;
+    try {
+      await db.office.update({ where: { id: license.officeId }, data: { status: "ACTIVE", managerName: name, email } });
+      await db.license.update({ where: { id: license.id }, data: { status: "ACTIVE", startDate: now, endDate, activatedAt: now } });
+    } catch (e) {
+      // تعويض رجعي: إزالة المستخدم المؤقت كي تُقبل إعادة المحاولة بالمفتاح نفسه
+      if (userId) await db.user.delete({ where: { id: userId } }).catch(() => {});
+      throw e;
+    }
+  } catch {
+    return { error: "تعذر إتمام التفعيل — تحقق من اتصال قاعدة البيانات ثم أعد المحاولة" };
+  }
+
+  // خطوات تكميلية: قوالب الإشعارات وأسعار الصرف وسجل التدقيق — فشلها لا يبطل التفعيل
+  try {
     for (const t of DEFAULT_TEMPLATES) {
-      const exists = await tx.notificationTemplate.findFirst({ where: { officeId: office.id, event: t.event, channel: t.channel } });
+      const exists = await db.notificationTemplate.findFirst({ where: { officeId: license.officeId, event: t.event, channel: t.channel } });
       if (!exists) {
-        await tx.notificationTemplate.create({ data: { officeId: office.id, event: t.event, channel: t.channel, subject: t.subject, body: t.body } });
+        await db.notificationTemplate.create({ data: { officeId: license.officeId, event: t.event, channel: t.channel, subject: t.subject, body: t.body } });
       }
     }
     // أسعار صرف افتراضية
     for (const cur of ["USD", "SAR"]) {
-      await tx.exchangeRate.upsert({
-        where: { officeId_currency: { officeId: office.id, currency: cur } },
+      await db.exchangeRate.upsert({
+        where: { officeId_currency: { officeId: license.officeId, currency: cur } },
         update: {},
-        create: { officeId: office.id, currency: cur, rate: cur === "USD" ? 1590 : 424 },
+        create: { officeId: license.officeId, currency: cur, rate: cur === "USD" ? 1590 : 424 },
       });
     }
-    await tx.auditLog.create({
-      data: { officeId: office.id, actorType: "STAFF", actorName: name, action: "LICENSE", entityType: "Office", entityId: office.id, details: JSON.stringify({ key, activated: true }) },
+    await db.auditLog.create({
+      data: { officeId: license.officeId, actorType: "STAFF", actorName: name, action: "LICENSE", entityType: "Office", entityId: license.officeId, details: JSON.stringify({ key, activated: true }) },
     });
-  });
+  } catch {
+    /* التكميلي لا يُفشل التفعيل */
+  }
 
   // دخول مباشر بعد التفعيل
   const user = await db.user.findUnique({ where: { email } });
@@ -197,7 +213,9 @@ export type ResetState = {
   maskedEmail?: string;
   maskedPhone?: string;
   waPhone?: string | null;
-  /** الرمز نفسه — يُعاد للعرض المباشر فقط حين لا يكون مخفياً بالإعداد */
+  /** أُرسل الرمز إلى بريد صاحب الحساب مباشرة عبر مزود البريد (Brevo) — لا يُعرض على الشاشة مطلقاً حينها */
+  emailed?: boolean;
+  /** الرمز نفسه — يُعاد للعرض المباشر في التطوير فقط أو عند ضبط RESET_CODE_HIDDEN=false (عرض طارئ بقرار مالك الموقع)، ولا يُعاد مطلقاً إذا أُرسل بالبريد */
   devCode?: string;
   loginHref?: string;
 } | undefined;
@@ -206,9 +224,18 @@ const RESET_CODE_MINUTES = 15; // صلاحية الرمز
 const RESET_MAX_ATTEMPTS = 5; // محاولات التحقق لكل رمز
 const RESET_RATE_LIMIT = 3; // طلبات جديدة لكل ربع ساعة لكل حساب
 
-/** إخفاء عرض الرمز على الشاشة في الإنتاج: RESET_CODE_HIDDEN=true */
+/**
+ * إخفاء عرض رمز الاستعادة على الشاشة — الافتراضي الآمن:
+ *  - الإنتاج (NODE_ENV=production): مخفي دائماً — أي زائر لا يستطيع رؤية رمز أي حساب
+ *  - التطوير: ظاهر لفحص التدفقات محلياً
+ * تجاوز صريح بيد مالك الموقع: RESET_CODE_HIDDEN=true (إخفاء قسري) أو
+ * RESET_CODE_HIDDEN=false (إعادة عرض مؤقتة لحالة طارئة كاستعادة مدير مقفول، ثم يُحذف)
+ */
 function isCodeHidden(): boolean {
-  return process.env.RESET_CODE_HIDDEN === "true";
+  const flag = process.env.RESET_CODE_HIDDEN;
+  if (flag === "true") return true;
+  if (flag === "false") return false;
+  return process.env.NODE_ENV === "production";
 }
 
 function hashCode(code: string): string {
@@ -231,9 +258,12 @@ function maskPhone(phone: string): string {
 /**
  * الخطوة 1 — طلب رمز الاستعادة:
  * يولّد رمزاً سداسياً (100000-999999) يُخزَّن مُعمّى SHA-256 مع صلاحية 15 دقيقة.
- * التسليم (لا يوجد مزود بريد مربوط):
- *   1) عرض مباشر على الشاشة (وضع تجريبي/ذاتي الاستضافة — يمكن إخفاؤه بـ RESET_CODE_HIDDEN=true)
- *   2) لطلبات العملاء: إشعار داخلي لموظفي المكتب مع رابط wa.me جاهز لإرسال الرمز للعميل
+ * التسليم — بالأولوية:
+ *   1) البريد الإلكتروني (Brevo — مجاني بالكامل) إذا ضُبط BREVO_API_KEY و MAIL_FROM_EMAIL:
+ *      يصل الرمز إلى بريد صاحب الحساب مباشرة ولا يُعاد للشاشة مطلقاً (ولا في التطوير)
+ *   2) لطلبات العملاء (بلا بريد أو بلا مزود): إشعار داخلي لموظفي المكتب مع رابط wa.me جاهز
+ *   3) بلا مزود بريد لحسابات الموظفين/الإدارة: مخفي افتراضياً في الإنتاج لأي زائر
+ *      (التطوير: ظاهر — وRESET_CODE_HIDDEN=false عرض طارئ بقرار مالك الموقع فقط)
  */
 export async function requestPasswordReset(_prev: ResetState, formData: FormData): Promise<ResetState> {
   const accountType = String(formData.get("accountType") || "USER") === "CUSTOMER" ? "CUSTOMER" : "USER";
@@ -312,9 +342,52 @@ export async function requestPasswordReset(_prev: ResetState, formData: FormData
   const maskedPhone = account.phone ? maskPhone(account.phone) : undefined;
   const waPhone = sanitizeWaPhone(account.whatsapp || account.phone);
 
-  // --- قناة التسليم عبر واتساب (wa.me) لطلبات العملاء ---
+  // --- قناة التسليم الأولى: البريد الإلكتروني (Brevo — مجاني بالكامل) ---
+  // عند ضبط BREVO_API_KEY + MAIL_FROM_EMAIL يصل الرمز إلى بريد صاحب الحساب مباشرة
+  // ولا يُعاد للعرض على الشاشة مطلقاً (البريد هو القناة الرسمية حينها حتى في التطوير)
+  let emailed = false;
+  if (isMailConfigured() && account.email) {
+    const email = buildOtpEmail(code, RESET_CODE_MINUTES);
+    const sent = await sendMail({ to: account.email, subject: email.subject, html: email.html, text: email.text });
+    emailed = sent.ok;
+    if (sent.ok) {
+      // سجل رسالة المكتب لعملاء المكاتب — بلا تخزين الرمز نفسه للأمان
+      if (officeId) {
+        await db.messageLog
+          .create({
+            data: {
+              officeId,
+              channel: "EMAIL",
+              recipient: account.email,
+              subject: email.subject,
+              body: `أُرسل رمز استعادة كلمة المرور إلى بريد ${account.name}`,
+              status: "SENT",
+              sentAt: new Date(),
+            },
+          })
+          .catch(() => {}); // فشل السجل لا يوقف التسليم
+      }
+    } else if (accountType === "USER") {
+      // حساب موظف/إدارة: لا قناة إنقاذ أخرى — رسالة واضحة بدل الفشل الصامت
+      // (بلا resetId كي يبقى المستخدم في الخطوة الأولى ويحاول مجدداً بعد قليل)
+      // عند MAIL_DEBUG=true (فحص تشخيصي مؤقت بقرار المالك) يُضاف سبب الرفض بالاسم —
+      // أزل المتغير بعد الفحص فتعود الرسالة عامة كما هي افتراضياً
+      await audit(
+        { actorType: "STAFF", actorId: account.id, actorName: account.name },
+        "PASSWORD_RESET_REQUEST", "User", account.id, officeId,
+        { via: identifierRaw, channel: "EMAIL", emailFailed: sent.error, emailHttpStatus: sent.httpStatus ?? null, emailBrevoCode: sent.brevoCode ?? null }
+      );
+      const dbg = isMailDebug()
+        ? ` — ${describeMailFailure(sent)}${sent.brevoMessage ? ` (رد Brevo: ${sent.brevoMessage})` : ""}`
+        : "";
+      return { error: `تعذّر إرسال بريد التحقق الآن — أعد المحاولة بعد قليل، فإن تكرر فتواصل مع مدير النظام${dbg}` };
+    }
+    // فشل بريد عميل → يكمل تلقائياً للقناة الموازية (إشعار موظفي المكتب عبر واتساب)
+  }
+
+  // --- قناة التسليم عبر واتساب (wa.me) لطلبات العملاء (إن لم يُرسل الرمز بالبريد) ---
   // إشعار داخلي لموظفي المكتب مع رابط جاهز لإرسال الرمز للعميل بنقرة واحدة
-  if (accountType === "CUSTOMER" && officeId && waPhone) {
+  if (accountType === "CUSTOMER" && !emailed && officeId && waPhone) {
     const text = `مرحباً ${account.name}،\nرمز استعادة كلمة المرور الخاص بك في منصة مراسي هو: ${code}\nالرمز صالح لمدة 15 دقيقة. إن لم تطلبه فتجاهل هذه الرسالة.`;
     const waUrl = waMeUrl(waPhone, text);
     const staffUsers = await db.user.findMany({
@@ -352,7 +425,7 @@ export async function requestPasswordReset(_prev: ResetState, formData: FormData
     accountType === "USER" ? "User" : "Customer",
     account.id,
     officeId,
-    { via: identifierRaw, codeHidden: isCodeHidden() }
+    { via: identifierRaw, channel: emailed ? "EMAIL" : accountType === "CUSTOMER" ? "WHATSAPP" : "SCREEN", codeHidden: isCodeHidden() }
   );
 
   return {
@@ -360,7 +433,9 @@ export async function requestPasswordReset(_prev: ResetState, formData: FormData
     maskedEmail,
     maskedPhone,
     waPhone,
-    devCode: isCodeHidden() ? undefined : code,
+    emailed,
+    // الرمز لا يُعاد للشاشة مطلقاً إذا أُرسل بالبريد — حتى في التطوير
+    devCode: emailed ? undefined : isCodeHidden() ? undefined : code,
   };
 }
 

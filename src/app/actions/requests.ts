@@ -503,6 +503,7 @@ export async function createOnBehalf(_prev: OnBehalfState, formData: FormData): 
     // الملفات
     const requiredDocs = await db.serviceRequiredDocument.findMany({ where: { serviceId }, orderBy: { sortOrder: "asc" } });
     const files: { name: string; file: File; requiredDocId: string | null }[] = [];
+    const failedFiles: string[] = [];
     for (const d of requiredDocs) {
       const f = formData.get(`doc_${d.id}`) as File | null;
       if (f && f.size > 0) files.push({ name: d.name, file: f, requiredDocId: d.id });
@@ -536,7 +537,9 @@ export async function createOnBehalf(_prev: OnBehalfState, formData: FormData): 
           },
         });
       } catch (e) {
+        // لا نُسقط إنشاء الطلب بسبب فشل تخزين ملف — بل نُظهر تنبيهاً بعد التحويل
         console.error("FILE_UPLOAD_ERROR", e);
+        failedFiles.push(f.name);
       }
     }
 
@@ -584,9 +587,10 @@ export async function createOnBehalf(_prev: OnBehalfState, formData: FormData): 
     await audit({ actorType: "STAFF", actorId: session.sub, actorName: session.name }, "CREATE", "Request", request.id, officeId, { requestNumber, onBehalf: true, customer: customer?.name || newCustomerName });
 
     revalidatePath("/office/requests");
-    // التحويل لصفحة الطلب
+    // التحويل لصفحة الطلب — مع تنبيه إن تعذّر تخزين بعض المرفقات
+    // (نصدر عددها في الرابط كي لا نفقد رسالة الخطأ بعد التحويل)
     const { redirect } = await import("next/navigation");
-    redirect(`/office/requests/${request.id}?created=1`);
+    redirect(`/office/requests/${request.id}?created=1${failedFiles.length ? `&filewarn=${failedFiles.length}` : ""}`);
   } catch (e: any) {
     if (e instanceof SessionError) redirect("/office/login?expired=1");
     if (e?.digest?.startsWith("NEXT_REDIRECT")) throw e;

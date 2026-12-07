@@ -135,6 +135,7 @@ export async function submitRequest(_prev: any, formData: FormData): Promise<any
 
     // الملفات
     const files: { name: string; file: File; requiredDocId: string }[] = [];
+    const failedFiles: string[] = []; // أسماء المستندات التي تعذّر تخزينها — نُظهرها للعميل لا أن نفشل بصمت
     for (const d of service.requiredDocs) {
       const f = formData.get(`doc_${d.id}`) as File | null;
       if (f && f.size > 0) files.push({ name: d.name, file: f, requiredDocId: d.id });
@@ -169,6 +170,7 @@ export async function submitRequest(_prev: any, formData: FormData): Promise<any
         });
       } catch (e) {
         console.error("FILE_UPLOAD_ERROR", e);
+        failedFiles.push(f.name);
       }
     }
 
@@ -188,7 +190,7 @@ export async function submitRequest(_prev: any, formData: FormData): Promise<any
 
     await audit({ actorType: "CUSTOMER", actorId: session.sub, actorName: session.name }, "CREATE", "Request", request.id, officeId, { requestNumber, draft: isDraft });
 
-    redirect(`/o/${slug}/portal/requests/${request.id}${isDraft ? "?draft=1" : "?created=1"}`);
+    redirect(`/o/${slug}/portal/requests/${request.id}${isDraft ? "?draft=1" : "?created=1"}${failedFiles.length ? `&filewarn=${failedFiles.length}` : ""}`);
   } catch (e: any) {
     if (e?.digest?.startsWith("NEXT_REDIRECT")) throw e;
     return { error: e instanceof Error ? e.message : "خطأ غير متوقع" };

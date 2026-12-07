@@ -8,6 +8,9 @@ import { audit } from "@/lib/audit";
 import { generateLicenseKey } from "@/lib/business";
 import { notify } from "@/lib/notify";
 import { DEFAULT_TEMPLATES } from "@/lib/seed-data";
+import { licenseDurationLabel } from "@/lib/constants";
+import { formatDateAr } from "@/lib/format";
+import { deleteOfficeTree } from "@/lib/office-delete";
 
 type ActionResult = { ok: boolean; error?: string; message?: string; licenseKey?: string };
 
@@ -66,7 +69,7 @@ export async function createOffice(_prev: any, formData: FormData): Promise<any>
         channel: "EMAIL",
         recipient: email,
         subject: `دعوة تفعيل مكتب ${name} — منصة مراسي`,
-        body: `السيد/ة ${managerName}،\n\nتم إنشاء حساب مكتبكم «${name}» على منصة مراسي.\n\nمفتاح التفعيل: ${licenseKey}\nرابط التفعيل: /activate\n\nيرجى الاحتفاظ بالمفتاح بسرّية وتفعيل الحساب خلال مدة صلاحية الترخيص (${durationDays} يوماً).\n\nمع التقدير،\nإدارة منصة مراسي`,
+        body: `السيد/ة ${managerName}،\n\nتم إنشاء حساب مكتبكم «${name}» على منصة مراسي.\n\nمفتاح التفعيل: ${licenseKey}\nرابط التفعيل: /activate\n\nيرجى الاحتفاظ بالمفتاح بسرّية وتفعيل الحساب خلال مدة صلاحية الترخيص (${licenseDurationLabel(durationDays)}).\n\nمع التقدير،\nإدارة منصة مراسي`,
         status: "SENT",
         sentAt: new Date(),
       },
@@ -94,29 +97,90 @@ export async function updateLicense(licenseId: string, action: "renew" | "suspen
     const now = new Date();
     if (action === "renew") {
       const extra = days ?? 365;
-      const base = license.endDate && license.endDate > now ? license.endDate : now;
-      const newEnd = new Date(base.getTime() + extra * 86400000);
+      // المدة تبدأ من تاريخ اليوم (بطلب المالك) — لا تُضاف فوق المتبقي
+      const newEnd = new Date(now.getTime() + extra * 86400000);
+      const label = licenseDurationLabel(extra);
       await db.license.update({ where: { id: licenseId }, data: { endDate: newEnd, status: "ACTIVE" } });
       await db.office.update({ where: { id: license.officeId }, data: { status: "ACTIVE" } });
-      await audit({ actorType: "SUPER_ADMIN", actorId: session.sub, actorName: session.name }, "LICENSE", "License", licenseId, license.officeId, { action, extra });
+      await audit({ actorType: "SUPER_ADMIN", actorId: session.sub, actorName: session.name }, "LICENSE", "License", licenseId, license.officeId, { action, label, extra, oldEndDate: license.endDate ? license.endDate.toISOString() : null, newEndDate: newEnd.toISOString() });
+      revalidatePath(`/admin/offices/${license.officeId}`);
+      revalidatePath("/admin/offices");
+      revalidatePath("/admin");
+      return { ok: true, message: `تم تجديد ترخيص «${license.office.name}» — ${label} · تبدأ من اليوم وتنتهي في ${formatDateAr(newEnd)}` };
     } else if (action === "suspend") {
       // إيقاف المكتب: يبقى التتبع وتحميل المستندات متاحين للعملاء (قاعدة العمل) — منع الطلبات الجديدة فقط عبر status
       await db.office.update({ where: { id: license.officeId }, data: { status: "SUSPENDED" } });
       await db.license.update({ where: { id: licenseId }, data: { status: "REVOKED" } });
-      await audit({ actorType: "SUPER_ADMIN", actorId: session.sub, actorName: session.name }, "LICENSE", "License", licenseId, license.officeId, { action });
+      await audit({ actorType: "SUPER_ADMIN", actorId: session.sub, actorName: session.name }, "LICENSE", "License", licenseId, license.officeId, { action, label: "إيقاف مؤقت — يبقى التتبع للعملاء" });
+      revalidatePath(`/admin/offices/${license.officeId}`);
+      revalidatePath("/admin/offices");
+      revalidatePath("/admin");
+      return { ok: true, message: `تم إيقاف مكتب «${license.office.name}» — يبقى التتبع وتحميل المستندات متاحين للعملاء` };
     } else if (action === "revoke") {
       await db.license.update({ where: { id: licenseId }, data: { status: "REVOKED" } });
       await db.office.update({ where: { id: license.officeId }, data: { status: "ARCHIVED" } });
-      await audit({ actorType: "SUPER_ADMIN", actorId: session.sub, actorName: session.name }, "LICENSE", "License", licenseId, license.officeId, { action });
+      await audit({ actorType: "SUPER_ADMIN", actorId: session.sub, actorName: session.name }, "LICENSE", "License", licenseId, license.officeId, { action, label: "أرشفة نهائية" });
+      revalidatePath(`/admin/offices/${license.officeId}`);
+      revalidatePath("/admin/offices");
+      revalidatePath("/admin");
+      return { ok: true, message: `تمت أرشفة مكتب «${license.office.name}» نهائياً` };
     } else if (action === "activate") {
-      await db.license.update({ where: { id: licenseId }, data: { status: "ACTIVE", startDate: now, endDate: new Date(now.getTime() + (license.durationDays) * 86400000), activatedAt: license.activatedAt ?? now } });
+      const newEnd = new Date(now.getTime() + license.durationDays * 86400000);
+      await db.license.update({ where: { id: licenseId }, data: { status: "ACTIVE", startDate: now, endDate: newEnd, activatedAt: license.activatedAt ?? now } });
       await db.office.update({ where: { id: license.officeId }, data: { status: "ACTIVE" } });
-      await audit({ actorType: "SUPER_ADMIN", actorId: session.sub, actorName: session.name }, "LICENSE", "License", licenseId, license.officeId, { action });
+      await audit({ actorType: "SUPER_ADMIN", actorId: session.sub, actorName: session.name }, "LICENSE", "License", licenseId, license.officeId, { action, label: `تفعيل — ${licenseDurationLabel(license.durationDays)}`, newEndDate: newEnd.toISOString() });
+      revalidatePath(`/admin/offices/${license.officeId}`);
+      revalidatePath("/admin/offices");
+      revalidatePath("/admin");
+      return { ok: true, message: `تم تفعيل مكتب «${license.office.name}» — ينتهي الترخيص في ${formatDateAr(newEnd)}` };
     }
-    revalidatePath(`/admin/offices/${license.officeId}`);
+    return { ok: false, error: "عملية ترخيص غير معروفة" };
+  } catch (e) {
+    if (e instanceof SessionError) redirect("/admin/login?expired=1");
+    if ((e as any)?.digest?.startsWith("NEXT_REDIRECT")) throw e;
+    return { ok: false, error: e instanceof Error ? e.message : "خطأ" };
+  }
+}
+
+// ============ حذف مكتب نهائياً بكل بياناته (للإطلاق: إزالة الحسابات التجريبية) ============
+// يتطلب كتابة اسم المكتب نفسه في حوار التأكيد — حماية من الحذف الخاطئ.
+export async function deleteOffice(officeId: string, confirmName: string): Promise<ActionResult> {
+  try {
+    const session = await requireSuperAdmin();
+    const office = await db.office.findUnique({ where: { id: officeId } });
+    if (!office) return { ok: false, error: "المكتب غير موجود" };
+
+    // التأكيد: مطابقة الاسم المُدخل مع اسم المكتب حرفياً
+    const typed = String(confirmName || "").trim();
+    if (!typed) return { ok: false, error: "اكتب اسم المكتب لتأكيد الحذف" };
+    if (typed !== office.name.trim()) return { ok: false, error: "الاسم المُدخل غير مطابق لاسم المكتب — الحذف مرفوض" };
+
+    const report = await deleteOfficeTree(db, officeId);
+
+    // سجل التدقيق يُكتب بعد الحذف وبلا officeId كي يبقى (سجلات المكتب نفسها حُذفت معه)
+    await audit(
+      { actorType: "SUPER_ADMIN", actorId: session.sub, actorName: session.name },
+      "DELETE", "Office", officeId, null,
+      {
+        name: report.officeName,
+        slug: report.officeSlug,
+        users: report.users,
+        customers: report.customers,
+        requests: report.requests,
+        shipments: report.shipments,
+        services: report.services,
+        payments: report.payments,
+        invoices: report.invoices,
+        licenses: report.licenses,
+        fileChunks: report.fileChunks,
+      }
+    );
     revalidatePath("/admin/offices");
     revalidatePath("/admin");
-    return { ok: true, message: "تم تنفيذ العملية على الترخيص" };
+    return {
+      ok: true,
+      message: `تم حذف مكتب «${report.officeName}» نهائياً بكل بياناته — ${report.users} مستخدماً · ${report.customers} عميلاً · ${report.requests} طلباً · ${report.services} خدمة`,
+    };
   } catch (e) {
     if (e instanceof SessionError) redirect("/admin/login?expired=1");
     if ((e as any)?.digest?.startsWith("NEXT_REDIRECT")) throw e;

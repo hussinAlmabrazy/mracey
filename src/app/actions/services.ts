@@ -161,6 +161,27 @@ export async function saveServiceDoc(serviceId: string, formData: FormData): Pro
   }
 }
 
+// تبديل إلزامية مستند مطلوب (إلزامي ↔ اختياري) دون حذف/إعادة إضافة
+export async function toggleServiceDocMandatory(docId: string, serviceId: string, makeMandatory: boolean): Promise<ActionResult> {
+  try {
+    const { officeId } = await requireAdmin();
+    const svc = await db.service.findFirst({ where: { id: serviceId, officeId } });
+    if (!svc) return { ok: false, error: "غير مصرح" };
+    const doc = await db.serviceRequiredDocument.findFirst({ where: { id: docId, serviceId } });
+    if (!doc) return { ok: false, error: "المستند غير موجود" };
+    await db.serviceRequiredDocument.update({
+      where: { id: docId },
+      data: { isMandatory: makeMandatory },
+    });
+    revalidatePath(`/office/services/${serviceId}`);
+    return { ok: true, message: makeMandatory ? `«${doc.name}» صار إلزامياً` : `«${doc.name}» صار اختيارياً` };
+  } catch (e) {
+    if (e instanceof SessionError) redirect("/office/login?expired=1");
+    if ((e as any)?.digest?.startsWith("NEXT_REDIRECT")) throw e;
+    return { ok: false, error: e instanceof Error ? e.message : "خطأ" };
+  }
+}
+
 export async function deleteServiceDoc(docId: string, serviceId: string): Promise<ActionResult> {
   try {
     const { officeId } = await requireAdmin();
@@ -230,10 +251,15 @@ export async function moveServiceStage(stageId: string, serviceId: string, direc
     if (idx < 0 || targetIdx < 0 || targetIdx >= svc.stages.length) return { ok: true };
     const current = svc.stages[idx];
     const target = svc.stages[targetIdx];
-    await db.$transaction([
-      db.serviceStage.update({ where: { id: current.id }, data: { sortOrder: target.sortOrder } }),
-      db.serviceStage.update({ where: { id: target.id }, data: { sortOrder: current.sortOrder } }),
-    ]);
+    // تحديثان متتاليان بلا معاملة تفاعلية (غير موثوقة على Turso HTTP)
+    // مع تعويض رجعي لترتيب الأول إن فشل الثاني
+    try {
+      await db.serviceStage.update({ where: { id: current.id }, data: { sortOrder: target.sortOrder } });
+      await db.serviceStage.update({ where: { id: target.id }, data: { sortOrder: current.sortOrder } });
+    } catch (e) {
+      await db.serviceStage.update({ where: { id: current.id }, data: { sortOrder: current.sortOrder } }).catch(() => {});
+      throw e;
+    }
     revalidatePath(`/office/services/${serviceId}`);
     return { ok: true };
   } catch (e) {
@@ -300,10 +326,15 @@ export async function moveFormField(fieldId: string, serviceId: string, directio
     if (idx < 0 || targetIdx < 0 || targetIdx >= svc.formFields.length) return { ok: true };
     const current = svc.formFields[idx];
     const target = svc.formFields[targetIdx];
-    await db.$transaction([
-      db.formField.update({ where: { id: current.id }, data: { sortOrder: target.sortOrder } }),
-      db.formField.update({ where: { id: target.id }, data: { sortOrder: current.sortOrder } }),
-    ]);
+    // تحديثان متتاليان بلا معاملة تفاعلية (غير موثوقة على Turso HTTP)
+    // مع تعويض رجعي لترتيب الأول إن فشل الثاني
+    try {
+      await db.formField.update({ where: { id: current.id }, data: { sortOrder: target.sortOrder } });
+      await db.formField.update({ where: { id: target.id }, data: { sortOrder: current.sortOrder } });
+    } catch (e) {
+      await db.formField.update({ where: { id: current.id }, data: { sortOrder: current.sortOrder } }).catch(() => {});
+      throw e;
+    }
     revalidatePath(`/office/services/${serviceId}`);
     return { ok: true };
   } catch (e) {
