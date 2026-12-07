@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { db } from "@/lib/db";
 import { getUserSession } from "@/lib/auth";
 import { getSetupMode } from "@/lib/setup-restore";
 import { loginStaff } from "@/app/actions/auth";
@@ -28,6 +29,19 @@ export default async function AdminLoginPage({
     mode = "done"; // لا نحجب صفحة الدخول لأي خطأ عابر
   }
   if (mode === "wizard") redirect("/setup");
+
+  // بريد مدير المنصة الفعلي من قاعدة البيانات (مقنّع) — بديل بطاقة «بيانات تجريبية"
+  // ثابتة كانت تعرض admin@marsaa.ye الذي قد لا يطابق بيانات الناشر الحقيقية
+  let adminHint: string | null = null;
+  try {
+    const admin = await db.user.findFirst({ where: { role: "SUPER_ADMIN" }, select: { email: true } });
+    if (admin?.email && admin.email.includes("@")) {
+      const [local, domain] = admin.email.split("@");
+      adminHint = `${local.slice(0, 2)}••••@${domain}`;
+    }
+  } catch {
+    /* قاعدة غير متصلة/بلا جداول — تُخفى البطاقة */
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-teal-50/70 via-background to-background pattern-grid px-4 py-10">
@@ -63,7 +77,7 @@ export default async function AdminLoginPage({
               action={loginStaff}
               submitLabel="دخول لوحة الإدارة"
               fields={[
-                { name: "email", label: "البريد الإلكتروني", type: "email", placeholder: "admin@marsaa.ye", dir: "ltr" },
+                { name: "email", label: "البريد الإلكتروني", type: "email", placeholder: "name@example.com", dir: "ltr" },
                 { name: "password", label: "كلمة المرور", type: "password", placeholder: "••••••••", dir: "ltr" },
               ]}
             />
@@ -72,10 +86,12 @@ export default async function AdminLoginPage({
                 <Link href="/forgot-password">نسيت كلمة المرور؟</Link>
               </Button>
             </div>
-            <div className="mt-4 rounded-lg bg-muted/60 border border-border/60 p-3 text-[11px] text-muted-foreground leading-relaxed">
-              <span className="flex items-center gap-1.5 font-bold text-foreground mb-1"><ShieldCheck className="h-3.5 w-3.5 text-teal-600" /> بيانات تجريبية</span>
-              <span className="nums" dir="ltr">admin@marsaa.ye</span> / <span className="nums" dir="ltr">Admin@2026</span>
-            </div>
+            {adminHint ? (
+              <div className="mt-4 rounded-lg bg-muted/60 border border-border/60 p-3 text-[11px] text-muted-foreground leading-relaxed">
+                <span className="flex items-center gap-1.5 font-bold text-foreground mb-1"><ShieldCheck className="h-3.5 w-3.5 text-teal-600" /> حساب مدير المنصة</span>
+                <span>سجّل ببريدك <span className="nums" dir="ltr">{adminHint}</span> وكلمة المرور التي ضبطتها لهذا الحساب — نسيتها؟ استخدم «نسيت كلمة المرور» بالأسفل</span>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
         <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground">
