@@ -50,13 +50,6 @@ export default async function OfficeLoginPage({
                 <Link href="/forgot-password">نسيت كلمة المرور؟</Link>
               </Button>
             </div>
-            <div className="mt-4 rounded-lg bg-muted/60 border border-border/60 p-3 text-[11px] text-muted-foreground leading-relaxed space-y-1">
-              <p className="font-bold text-foreground">حسابات المكتب التجريبي (red-sea):</p>
-              <p><span className="nums" dir="ltr">admin@redsea-clearance.ye</span> / <span className="nums" dir="ltr">Office@2026</span> — مدير المكتب</p>
-              <p><span className="nums" dir="ltr">sara@redsea-clearance.ye</span> / <span className="nums" dir="ltr">Staff@2026</span> — موظفة</p>
-              <p><span className="nums" dir="ltr">broker@redsea-clearance.ye</span> / <span className="nums" dir="ltr">Broker@2026</span> — مخلص ميداني</p>
-              <p><span className="nums" dir="ltr">accountant@redsea-clearance.ye</span> / <span className="nums" dir="ltr">Acc@2026</span> — محاسبة</p>
-            </div>
             <div className="mt-4 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
               <Building2 className="h-3.5 w-3.5" />
               <span>مكتب جديد؟</span>
