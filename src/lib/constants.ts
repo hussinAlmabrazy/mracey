@@ -162,6 +162,21 @@ export const LICENSE_STATUS_LABELS: Record<string, string> = {
   REVOKED: "ملغى",
 };
 
+// خيارات مدة الترخيص والتجديد (قسم المكاتب والتراخيص) — شهر / 3 / 6 / سنة / سنتان
+export const LICENSE_RENEWAL_OPTIONS: { days: number; label: string; sub: string }[] = [
+  { days: 30, label: "شهر واحد", sub: "30 يوماً" },
+  { days: 90, label: "ثلاثة أشهر", sub: "90 يوماً" },
+  { days: 180, label: "ستة أشهر", sub: "180 يوماً" },
+  { days: 365, label: "سنة كاملة", sub: "365 يوماً" },
+  { days: 730, label: "سنتان كاملتان", sub: "730 يوماً" },
+];
+
+/** وصف المدة بالعربية: 365 → «سنة كاملة (365 يوماً)»، وأي قيمة أخرى → «N يوماً» */
+export function licenseDurationLabel(days: number): string {
+  const found = LICENSE_RENEWAL_OPTIONS.find((o) => o.days === days);
+  return found ? `${found.label} (${found.sub})` : `${days} يوماً`;
+}
+
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   LOGIN: "تسجيل دخول",
   LOGOUT: "تسجيل خروج",

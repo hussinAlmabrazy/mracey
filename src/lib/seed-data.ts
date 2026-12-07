@@ -15,14 +15,17 @@ export type ServiceTemplate = {
   formFields: { key: string; label: string; type: string; isRequired: boolean; options?: string; placeholder?: string }[];
 };
 
+// سياسة المكتب: الفاتورة التجارية والسجل التجاري للمستورد فقط إلزاميان،
+// وبقية مستندات التخليص اختيارية (طلب المالك) — يخفف الرفع على العميل
+// ويُسقط الطلبات الجديدة السابقة المتعثرة بسبب حجم المرفقات.
 const customsDocs = [
   { name: "الفاتورة التجارية", isMandatory: true, description: "Invoice موقّعة من المورد" },
-  { name: "بوليصة الشحن", isMandatory: true, description: "Bill of Lading / Airway Bill" },
-  { name: "قائمة التعبئة", isMandatory: true, description: "Packing List" },
-  { name: "شهادة المنشأ", isMandatory: true },
+  { name: "بوليصة الشحن", isMandatory: false, description: "Bill of Lading / Airway Bill" },
+  { name: "قائمة التعبئة", isMandatory: false, description: "Packing List" },
+  { name: "شهادة المنشأ", isMandatory: false },
   { name: "إذن التسليم", isMandatory: false, description: "Delivery Order من وكيل الشحن" },
   { name: "السجل التجاري للمستورد", isMandatory: true },
-  { name: "البطاقة الضريبية للمستورد", isMandatory: true },
+  { name: "البطاقة الضريبية للمستورد", isMandatory: false },
 ];
 
 // ============ مستندات مشتركة للسفر والسياحة ============

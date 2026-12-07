@@ -50,7 +50,12 @@ export async function buildRequestWaPresets(opts: {
   for (const { event, label } of MANUAL_EVENTS) {
     const tpl = byEvent.get(event);
     if (!tpl) continue;
-    const text = renderTemplate(tpl.body, opts.vars) + opts.signature;
+    // فصل إجباري (سطران جدد) بين متن الرسالة والتوقيع:
+    // القوالب تنتهي غالباً برابط التتبع {{track_link}} — أي التصاق مباشر
+    // للتوقيع يجعل واتساب يُلحق الشرطة «—» بالرابط فيصبح غير صالح (404).
+    const body = renderTemplate(tpl.body, opts.vars).trimEnd();
+    const sig = opts.signature.trim();
+    const text = sig ? `${body}\n\n${sig}` : body;
     presets.push({ event, label, text });
   }
   return presets;
