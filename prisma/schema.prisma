@@ -571,3 +571,18 @@ model PlatformSetting {
   value     String
   updatedAt DateTime @updatedAt
 }
+
+// ============ تخزين بايتات المرفقات داخل القاعدة ============
+// دوال Netlify تعمل على نظام ملفات للقراءة فقط، فالمرفقات تُخزَّن
+// مقاطع Base64 في القاعدة نفسها تحت المفتاح {officeId}/{folder}/{uuid}.{ext}
+// (نفس المفتاح المكتوب في filePath للسجلات) — يعمل على كل المزودات بلا إعداد.
+// الجدول يُنشأ تلقائياً عند أول استخدام (CREATE TABLE IF NOT EXISTS في lib/files.ts).
+model FileChunk {
+  id   String @id @default(cuid())
+  path String // مفتاح الملف نفسه المسجل في filePath للسجلات
+  idx  Int    // ترتيب المقطع (0..n)
+  data String // محتوى المقطع (Base64)
+
+  @@unique([path, idx])
+  @@index([path])
+}
