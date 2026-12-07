@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useActionState } from "react";
+import { useState, useActionState, useEffect } from "react";
 import { useFormStatus } from "react-dom";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { CheckCircle2, ChevronLeft, ChevronRight, Clock, FileText, Upload, Loader2, Send, Save, PackageCheck, CloudUpload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CURRENCIES } from "@/lib/constants";
+import { compressForUpload, formatKb, TOTAL_UPLOAD_LIMIT_MB, SINGLE_FILE_LIMIT_MB } from "@/lib/upload-client";
 
 type ServiceOption = {
   id: string; name: string; description: string | null; icon: string | null;
@@ -40,17 +41,69 @@ export function RequestWizard({
   const [step, setStep] = useState(preselectedServiceId ? 2 : 1);
   const [files, setFiles] = useState<Record<string, File>>({});
   const [confirm, setConfirm] = useState(false);
+  const [sizeError, setSizeError] = useState("");
+  const [compressing, setCompressing] = useState(false);
 
   const service = services.find((s) => s.id === serviceId);
   const mandatoryDocs = service?.requiredDocs.filter((d) => d.isMandatory) || [];
   const uploadedMandatory = mandatoryDocs.filter((d) => files[`doc_${d.id}`]).length;
   const allMandatoryUploaded = uploadedMandatory === mandatoryDocs.length;
 
+  const totalBytes = Object.values(files).reduce((a, f) => a + f.size, 0);
+
+  // فشل الإرسال يعيد المتصفح قيم النموذج (ومنها الملفات) — نصفّر عرضها كي لا يوهم «مرفوع»
+  useEffect(() => {
+    if (state?.error) setFiles({});
+  }, [state?.error]);
+
+  // ضغط الصور قبل الإرسال — الطلب يرفع كل الملفات في نداء واحد،
+  // وتجاوز ~6MB يُسقط الحفظ على النشر السحابي بلا رسالة للعميل.
+  async function handleDocSelect(docId: string, e: React.ChangeEvent<HTMLInputElement>) {
+    const input = e.target;
+    const file = input.files?.[0];
+    // المفتاح الموحّد «doc_» — نفس مفتاح القراءة أعلاه (files[`doc_${d.id}`]):
+    // أي اختلاف بينهما يجعل المعالج لا يرى الملف المرفوع فيبقى زر «التالي» معطلاً إلى الأبد
+    const key = `doc_${docId}`;
+    if (!file) {
+      setFiles((prev) => { const c = { ...prev }; delete c[key]; return c; });
+      return;
+    }
+    setCompressing(true);
+    try {
+      const finalFile = await compressForUpload(file);
+      if (finalFile !== file) {
+        try {
+          const dt = new DataTransfer();
+          dt.items.add(finalFile);
+          input.files = dt.files;
+        } catch {}
+      }
+      setFiles((prev) => ({ ...prev, [key]: finalFile }));
+    } finally {
+      setCompressing(false);
+    }
+  }
+
+  function checkUploadLimits(): boolean {
+    const list = Object.values(files);
+    if (!list.length) return true;
+    if (list.some((f) => f.size > SINGLE_FILE_LIMIT_MB * 1024 * 1024)) {
+      setSizeError(`ملف واحد يتجاوز ${SINGLE_FILE_LIMIT_MB}MB — استخدم نسخة أصغر (صورة مضغوطة أو PDF).`);
+      return false;
+    }
+    if (totalBytes > TOTAL_UPLOAD_LIMIT_MB * 1024 * 1024) {
+      setSizeError(`مجموع المرفقات ${formatKb(totalBytes)} يتجاوز الحد ${TOTAL_UPLOAD_LIMIT_MB}MB — أزل الاختيارية أو استخدم نسخاً أصغر ثم أعد الإرسال.`);
+      return false;
+    }
+    setSizeError("");
+    return true;
+  }
+
   return (
-    <form action={formAction} className="space-y-5">
-      {state?.error && (
+    <form action={formAction} className="space-y-5" onSubmit={(e) => { if (!checkUploadLimits()) e.preventDefault(); }}>
+      {(state?.error || sizeError) && (
         <Alert variant="destructive">
-          <AlertDescription className="text-xs font-medium">{state.error}</AlertDescription>
+          <AlertDescription className="text-xs font-medium">{sizeError || state.error}</AlertDescription>
         </Alert>
       )}
 
@@ -144,6 +197,7 @@ export function RequestWizard({
               <p className="text-[11px] text-muted-foreground mt-0.5">
                 PDF أو JPG أو PNG — يمكنك التصوير من كاميرا الجوال مباشرة
                 {mandatoryDocs.length > 0 && <span className="text-rose-600 font-bold"> ({uploadedMandatory}/{mandatoryDocs.length} إلزامي مرفوع)</span>}
+                <br />تُضغط الصور تلقائياً — المجموع الحالي: <span className="nums font-bold" dir="ltr">{formatKb(totalBytes)}</span> / {TOTAL_UPLOAD_LIMIT_MB}MB
               </p>
             </div>
             {service.requiredDocs.map((d) => {
@@ -152,22 +206,18 @@ export function RequestWizard({
                 <div key={d.id} className={cn("rounded-xl border p-3.5 transition-colors", file ? "border-emerald-300 bg-emerald-50/40" : d.isMandatory ? "border-border" : "border-dashed border-border/70 bg-muted/20")}>
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div className="min-w-0">
-                      <p className="text-xs font-bold">{d.name} {d.isMandatory && <span className="text-rose-500">*</span>}</p>
+                      <p className="text-xs font-bold">{d.name} {d.isMandatory ? <span className="text-rose-500">*</span> : <span className="text-[10px] text-muted-foreground">(اختياري)</span>}</p>
                       {d.description && <p className="text-[10px] text-muted-foreground mt-0.5">{d.description}</p>}
-                      <p className="text-[10px] text-muted-foreground/70 mt-0.5 nums" dir="ltr">{d.allowedFormats} · ≤ {d.maxSizeMb}MB</p>
+                      <p className="text-[10px] text-muted-foreground/70 mt-0.5 nums" dir="ltr">{d.allowedFormats} · ≤ {d.maxSizeMb}MB{file ? ` · ${formatKb(file.size)}` : ""}</p>
                     </div>
                     <label className="cursor-pointer rounded-lg border-2 border-dashed border-border hover:border-primary/50 px-4 py-2 text-[11px] font-bold text-muted-foreground transition-colors text-center shrink-0">
-                      {file ? `✓ ${file.name.slice(0, 22)}${file.name.length > 22 ? "..." : ""}` : "📎 اختر / صوّر"}
+                      {file ? `✓ ${file.name.slice(0, 22)}${file.name.length > 22 ? "..." : ""}` : compressing ? "جارٍ التجهيز…" : "📎 اختر / صوّر"}
                       <input
                         type="file"
                         name={`doc_${d.id}`}
                         accept=".pdf,.jpg,.jpeg,.png,image/*"
-                        capture="environment"
                         className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) setFiles((prev) => ({ ...prev, [`doc_${d.id}`]: f }));
-                        }}
+                        onChange={(e) => handleDocSelect(d.id, e)}
                       />
                     </label>
                   </div>

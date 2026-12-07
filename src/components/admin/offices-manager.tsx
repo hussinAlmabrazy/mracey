@@ -5,15 +5,17 @@ import { useState, useTransition } from "react";
 import { useActionState } from "react";
 import { toast } from "sonner";
 import { createOffice, updateLicense, impersonateOffice } from "@/app/actions/admin";
+import { LicenseRenewDialog } from "@/components/admin/license-renew-dialog";
+import { OfficeDeleteDialog } from "@/components/admin/office-delete-dialog";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Building2, Plus, Search, KeyRound, Shield, Power, RotateCcw, UserRoundCog, Loader2, Copy, Check, ExternalLink } from "lucide-react";
+import { Building2, Plus, Search, KeyRound, Shield, Power, UserRoundCog, Loader2, Copy, Check, ExternalLink } from "lucide-react";
 import { formatDateAr } from "@/lib/format";
-import { OFFICE_STATUS_LABELS } from "@/lib/constants";
+import { OFFICE_STATUS_LABELS, LICENSE_RENEWAL_OPTIONS } from "@/lib/constants";
 
 type OfficeRow = {
   id: string; name: string; slug: string; status: string; city: string | null; managerName: string | null;
@@ -98,8 +100,13 @@ function CreateOfficeForm({ plans, onClose }: { plans: { id: string; name: strin
           </select>
         </div>
         <div className="space-y-1.5">
-          <label className="text-xs font-bold">مدة الترخيص (يوم)</label>
-          <Input name="durationDays" type="number" defaultValue={365} className="h-10 text-xs nums" dir="ltr" />
+          <label className="text-xs font-bold">مدة الترخيص</label>
+          <select name="durationDays" defaultValue={365} className="h-10 w-full rounded-lg border border-input bg-card px-2 text-xs">
+            {LICENSE_RENEWAL_OPTIONS.map((o) => (
+              <option key={o.days} value={o.days}>{o.label} — {o.sub}</option>
+            ))}
+          </select>
+          <p className="text-[10px] text-muted-foreground">تبدأ المدة عند تفعيل المكتب للمفتاح</p>
         </div>
       </div>
       <DialogFooter>
@@ -121,7 +128,7 @@ export function OfficesManager({ offices, plans }: { offices: OfficeRow[]; plans
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold flex items-center gap-2"><Building2 className="h-6 w-6 text-primary" /> المكاتب والتراخيص</h1>
-          <p className="text-sm text-muted-foreground mt-1">{offices.length} مكتب — التفعيل، التجديد، الإيقاف، والانتحال للدعم</p>
+          <p className="text-sm text-muted-foreground mt-1">{offices.length} مكتب — التفعيل، تجديد بشهر/3/6/سنة/سنتان، الإيقاف، الانتحال للدعم، والحذف النهائي</p>
         </div>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
@@ -218,15 +225,7 @@ export function OfficesManager({ offices, plans }: { offices: OfficeRow[]; plans
                         </Button>
                         {o.license && (
                           <>
-                            <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title="تجديد سنة" disabled={pending}
-                              onClick={() => startTransition(async () => {
-                                const res = await updateLicense(o.license!.id, "renew", 365);
-                                if (res.ok) toast.success(res.message);
-                                else toast.error(res.error);
-                              })}
-                            >
-                              <RotateCcw className="h-3.5 w-3.5 text-emerald-600" />
-                            </Button>
+                          <LicenseRenewDialog licenseId={o.license.id} licenseKey={o.license.key} endDate={o.license.endDate} officeName={o.name} variant="icon" disabled={pending} />
                             <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title={o.status === "SUSPENDED" ? "إعادة التفعيل" : "إيقاف (يبقى التتبع للعملاء)"} disabled={pending}
                               onClick={() => startTransition(async () => {
                                 const res = await updateLicense(o.license!.id, o.status === "SUSPENDED" ? "activate" : "suspend");
@@ -241,6 +240,16 @@ export function OfficesManager({ offices, plans }: { offices: OfficeRow[]; plans
                         <Button asChild variant="ghost" size="sm" className="h-7 w-7 p-0" title="الصفحة العامة">
                           <a href={`/o/${o.slug}`} target="_blank" rel="noreferrer"><ExternalLink className="h-3.5 w-3.5" /></a>
                         </Button>
+                        <OfficeDeleteDialog
+                          officeId={o.id}
+                          officeName={o.name}
+                          usersCount={o.usersCount}
+                          customersCount={o.customersCount}
+                          requestsCount={o.requestsCount}
+                          servicesCount={o.servicesCount}
+                          variant="icon"
+                          disabled={pending}
+                        />
                       </div>
                     </TableCell>
                   </TableRow>

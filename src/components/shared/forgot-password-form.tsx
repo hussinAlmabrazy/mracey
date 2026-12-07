@@ -16,7 +16,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { PasswordField } from "@/components/shared/password-field";
 import { waMeUrl } from "@/lib/wa-link";
-import { Loader2, AlertCircle, KeyRound, CheckCircle2, Copy, Check, MessageCircle, LogIn, RotateCcw } from "lucide-react";
+import { Loader2, AlertCircle, KeyRound, CheckCircle2, Copy, Check, MessageCircle, LogIn, RotateCcw, MailCheck } from "lucide-react";
 
 export function ForgotPasswordForm({
   accountType,
@@ -132,9 +132,11 @@ export function ForgotPasswordForm({
       <div className="rounded-xl border border-teal-200 bg-teal-50/60 dark:border-teal-800 dark:bg-teal-950/30 p-4 space-y-3">
         <p className="text-xs font-bold text-teal-900 dark:text-teal-100 flex items-center gap-1.5">
           <KeyRound className="h-4 w-4" />
-          تم إنشاء رمز تحقق صالح لمدة 15 دقيقة
+          {reqState.emailed
+            ? "أُرسل رمز تحقق صالح لمدة 15 دقيقة إلى بريدك الإلكتروني"
+            : "تم إنشاء رمز تحقق صالح لمدة 15 دقيقة"}
         </p>
-        {(reqState.maskedEmail || reqState.maskedPhone) && (
+        {(reqState.maskedEmail || reqState.maskedPhone) && !reqState.emailed && (
           <p className="text-[11px] text-muted-foreground leading-relaxed">
             الحساب المرتبط:{" "}
             <span className="nums font-bold" dir="ltr">
@@ -143,7 +145,19 @@ export function ForgotPasswordForm({
           </p>
         )}
 
-        {reqState.devCode ? (
+        {reqState.emailed ? (
+          <div className="space-y-1.5 rounded-lg border border-teal-300 bg-teal-50 dark:border-teal-700 dark:bg-teal-950/40 px-4 py-3">
+            <p className="text-[12px] font-bold text-teal-900 dark:text-teal-100 flex items-center gap-1.5">
+              <MailCheck className="h-4 w-4" />
+              أُرسل الرمز إلى بريدك الإلكتروني
+            </p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              أرسلنا رمزاً من 6 أرقام إلى{" "}
+              <span className="nums font-bold" dir="ltr">{reqState.maskedEmail}</span>{" "}
+              — تحقق من صندوق الوارد ومن مجلد الرسائل غير المرغوبة (Spam). الرمز صالح 15 دقيقة ولا تشاركه مع أي أحد.
+            </p>
+          </div>
+        ) : reqState.devCode ? (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2 rounded-lg border-2 border-dashed border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/40 px-4 py-3">
               <span className="nums text-2xl font-extrabold tracking-[0.3em] text-amber-900 dark:text-amber-100" dir="ltr">

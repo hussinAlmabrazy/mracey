@@ -12,6 +12,20 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Ship, Save, Plus, Trash2, ShieldCheck, CheckSquare, Square, BadgeCheck, Loader2, Search, FileBadge } from "lucide-react";
 import { CONTAINER_TYPES, REG_STEP_TYPES, CURRENCIES } from "@/lib/constants";
 import { formatDateAr } from "@/lib/format";
+import { compressForUpload } from "@/lib/upload-client";
+
+// ضغط مرفق صورة عند اختياره (يعمل مع أي حقل إدخال ملف داخل نماذج اللوحة)
+async function compressFileInput(input: HTMLInputElement) {
+  const file = input.files?.[0];
+  if (!file) return;
+  const finalFile = await compressForUpload(file);
+  if (finalFile === file) return;
+  try {
+    const dt = new DataTransfer();
+    dt.items.add(finalFile);
+    input.files = dt.files;
+  } catch {}
+}
 
 export type ShipmentData = {
   billOfLadingNo: string | null; containerNos: string | null; containerType: string | null;
@@ -267,7 +281,8 @@ export function ShipmentPanel({ requestId, shipment, items, steps, checklist }: 
               </div>
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-muted-foreground">نسخة الإذن (PDF/صورة)</label>
-                <input type="file" name="permitFile" accept=".pdf,.jpg,.jpeg,.png" className="text-xs w-full" />
+                <input type="file" name="permitFile" accept=".pdf,.jpg,.jpeg,.png" className="text-xs w-full"
+                  onChange={(e) => { void compressFileInput(e.target); }} />
               </div>
               {shipment?.releasePermitPath && (
                 <a href={`/api/files/${shipment.releasePermitPath}`} target="_blank" rel="noreferrer" className="text-xs text-primary font-bold hover:underline block">📎 عرض نسخة الإذن الحالية</a>
@@ -481,7 +496,8 @@ function AddStepDialog({ requestId }: { requestId: string }) {
             </div>
             <div className="space-y-1">
               <label className="text-xs font-bold">مرفق (محضر/صورة)</label>
-              <input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png" className="text-xs w-full file:mr-2" />
+              <input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png" className="text-xs w-full file:mr-2"
+                onChange={(e) => { void compressFileInput(e.target); }} />
             </div>
           </div>
           <div className="space-y-1">

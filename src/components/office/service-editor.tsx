@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
-  saveService, saveServiceDoc, deleteServiceDoc, saveServiceStage, deleteServiceStage, moveServiceStage,
+  saveService, saveServiceDoc, deleteServiceDoc, toggleServiceDocMandatory, saveServiceStage, deleteServiceStage, moveServiceStage,
   saveFormField, deleteFormField, moveFormField,
 } from "@/app/actions/services";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -13,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { ArrowRight, Save, Plus, Trash2, Eye, EyeOff, Bell, ArrowUp, ArrowDown, FileText, Layers, FormInput, Loader2 } from "lucide-react";
+import { ArrowRight, Save, Plus, Trash2, Eye, EyeOff, Bell, ArrowUp, ArrowDown, FileText, Layers, FormInput, Loader2, CircleCheck, Circle } from "lucide-react";
 import { CURRENCIES } from "@/lib/constants";
 
 type ServiceData = {
@@ -28,6 +29,7 @@ type ServiceData = {
 
 export function ServiceEditor({ canManage, service, categories }: { canManage: boolean; service: ServiceData; categories: { id: string; name: string }[] }) {
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
   const [docDialog, setDocDialog] = useState(false);
   const [stageDialog, setStageDialog] = useState(false);
   const [fieldDialog, setFieldDialog] = useState(false);
@@ -157,15 +159,32 @@ export function ServiceEditor({ canManage, service, categories }: { canManage: b
                     </p>
                   </div>
                   {canManage && (
-                    <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50" disabled={pending}
-                      onClick={() => startTransition(async () => {
-                        const res = await deleteServiceDoc(d.id, service.id);
-                        if (res.ok) toast.success(res.message);
-                        else toast.error(res.error);
-                      })}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {/* تبديل الإلزامية بضغطة واحدة — دون حذف وإعادة إضافة */}
+                      <Button
+                        variant="outline" size="sm"
+                        className="h-7 px-2 gap-1 text-[10px] font-bold"
+                        disabled={pending}
+                        title={d.isMandatory ? "تحويل المستند إلى اختياري" : "تحويل المستند إلى إلزامي"}
+                        onClick={() => startTransition(async () => {
+                          const res = await toggleServiceDocMandatory(d.id, service.id, !d.isMandatory);
+                          if (res.ok) { toast.success(res.message); router.refresh(); }
+                          else toast.error(res.error);
+                        })}
+                      >
+                        {d.isMandatory ? <Circle className="h-3.5 w-3.5" /> : <CircleCheck className="h-3.5 w-3.5" />}
+                        {d.isMandatory ? "اجعله اختيارياً" : "اجعله إلزامياً"}
+                      </Button>
+                      <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50" disabled={pending}
+                        onClick={() => startTransition(async () => {
+                          const res = await deleteServiceDoc(d.id, service.id);
+                          if (res.ok) toast.success(res.message);
+                          else toast.error(res.error);
+                        })}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
                   )}
                 </div>
               ))}

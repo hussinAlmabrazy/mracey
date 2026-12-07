@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Loader2, Upload, User, FileText, Send } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { compressForUpload, formatKb, TOTAL_UPLOAD_LIMIT_MB, SINGLE_FILE_LIMIT_MB } from "@/lib/upload-client";
 
 type ServiceOption = {
   id: string; name: string; description: string | null; isClearance: boolean;
@@ -30,14 +31,74 @@ export function OnBehalfForm({
   const [serviceId, setServiceId] = useState("");
   const [customerMode, setCustomerMode] = useState<"existing" | "new">("existing");
   const [docFiles, setDocFiles] = useState<Record<string, string>>({});
+  const [docSizes, setDocSizes] = useState<Record<string, number>>({});
+  const [sizeError, setSizeError] = useState("");
+  const [compressing, setCompressing] = useState(false);
 
   const service = services.find((s) => s.id === serviceId);
 
+  const totalBytes = Object.values(docSizes).reduce((a, b) => a + b, 0);
+
+  // فشل الإرسال يعيد متصفح الرسالة قيم النموذج (ومنها الملفات المختارة) —
+  // نصفّر عرض المرفاقات المختارة كي لا يظهر «✓ ملف» والملف فعلياً غير مرفق
+  useEffect(() => {
+    if (state?.error) {
+      setDocFiles({});
+      setDocSizes({});
+    }
+  }, [state?.error]);
+
+  // ضغط صور المستند قبل الإرسال: طلب «نيابةً عن العميل» يرفع كل الملفات
+  // في نداء واحد — تجاوز مجموعها ~6MB يُسقط الطلب على Netlify بلا رسالة خطأ.
+  async function handleDocSelect(docId: string, e: React.ChangeEvent<HTMLInputElement>) {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) {
+      setDocFiles((p) => { const c = { ...p }; delete c[docId]; return c; });
+      setDocSizes((p) => { const c = { ...p }; delete c[docId]; return c; });
+      return;
+    }
+    setCompressing(true);
+    try {
+      const finalFile = await compressForUpload(file);
+      if (finalFile !== file) {
+        try {
+          const dt = new DataTransfer();
+          dt.items.add(finalFile);
+          input.files = dt.files;
+        } catch {}
+      }
+      setDocFiles((p) => ({ ...p, [docId]: finalFile.name }));
+      setDocSizes((p) => ({ ...p, [docId]: finalFile.size }));
+    } finally {
+      setCompressing(false);
+    }
+  }
+
+  // حاجز الحجم قبل الإرسال: يمنع الفشل الصامت على حد المنصة
+  function checkUploadLimits(): boolean {
+    const entries = Object.entries(docSizes);
+    if (!entries.length) return true;
+    const over = entries.filter(([, sz]) => sz > SINGLE_FILE_LIMIT_MB * 1024 * 1024);
+    if (over.length) {
+      setSizeError(`ملف واحد يتجاوز ${SINGLE_FILE_LIMIT_MB}MB — استخدم نسخة أصغر (تصفية/مسح) للمستند.`);
+      return false;
+    }
+    if (totalBytes > TOTAL_UPLOAD_LIMIT_MB * 1024 * 1024) {
+      setSizeError(
+        `مجموع المرفقات ${formatKb(totalBytes)} يتجاوز الحد ${TOTAL_UPLOAD_LIMIT_MB}MB — أزل المرفقات الاختيارية أو استخدم نسخاً أصغر (صور مضغوطة أو ملفات PDF) ثم أعد الإرسال.`
+      );
+      return false;
+    }
+    setSizeError("");
+    return true;
+  }
+
   return (
-    <form action={formAction} className="space-y-5">
-      {state?.error && (
+    <form action={formAction} className="space-y-5" onSubmit={(e) => { if (!checkUploadLimits()) e.preventDefault(); }}>
+      {(state?.error || sizeError) && (
         <Alert variant="destructive">
-          <AlertDescription className="text-xs font-medium">{state.error}</AlertDescription>
+          <AlertDescription className="text-xs font-medium">{sizeError || state.error}</AlertDescription>
         </Alert>
       )}
 
@@ -162,21 +223,24 @@ export function OnBehalfForm({
             {service.requiredDocs.map((d) => (
               <div key={d.id} className="flex flex-col sm:flex-row sm:items-center gap-2.5 rounded-xl border p-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold">{d.name} {d.isMandatory && <span className="text-rose-500">*</span>}</p>
+                  <p className="text-xs font-bold">{d.name} {d.isMandatory ? <span className="text-rose-500">*</span> : <span className="text-[10px] text-muted-foreground">(اختياري)</span>}</p>
                   {d.description && <p className="text-[10px] text-muted-foreground mt-0.5">{d.description}</p>}
+                  {docSizes[d.id] != null && (
+                    <p className="text-[10px] text-muted-foreground/80 mt-0.5 nums" dir="ltr">{formatKb(docSizes[d.id])}</p>
+                  )}
                 </div>
                 <label className="cursor-pointer rounded-lg border-2 border-dashed border-border hover:border-primary/50 px-3 py-2 text-[11px] font-bold text-muted-foreground transition-colors text-center shrink-0">
-                  {docFiles[d.id] ? `✓ ${docFiles[d.id]}` : "اختر ملفاً (PDF/JPG/PNG)"}
+                  {docFiles[d.id] ? `✓ ${docFiles[d.id]}` : compressing ? "جارٍ التجهيز…" : "اختر ملفاً (PDF/JPG/PNG)"}
                   <input type="file" name={`doc_${d.id}`} accept=".pdf,.jpg,.jpeg,.png" className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) setDocFiles((p) => ({ ...p, [d.id]: f.name }));
-                    }}
+                    onChange={(e) => handleDocSelect(d.id, e)}
                   />
                 </label>
               </div>
             ))}
-            <p className="text-[11px] text-muted-foreground">المستندات الإلزامية مطلوبة قبل إرسال الطلب — يمكن للعميل استكمال الباقي لاحقاً.</p>
+            <p className="text-[11px] text-muted-foreground">
+              المستندات الإلزامية مطلوبة قبل إرسال الطلب — يمكن للعميل استكمال الباقي لاحقاً.
+              تُضغط الصور تلقائياً قبل الإرسال، والمجموع الحالي للمرفقات: <span className="nums font-bold" dir="ltr">{formatKb(totalBytes)}</span> / {TOTAL_UPLOAD_LIMIT_MB}MB
+            </p>
           </CardContent>
         </Card>
       )}

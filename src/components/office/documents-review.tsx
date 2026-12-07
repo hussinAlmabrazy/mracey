@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { CheckCircle2, XCircle, FileQuestion, Eye, Download, Upload, Loader2, Paperclip } from "lucide-react";
+import { compressForUpload, formatKb } from "@/lib/upload-client";
 
 export type DocRow = {
   id: string;
@@ -161,7 +162,21 @@ function UploadDocForm({ requestId }: { requestId: string }) {
                 accept=".pdf,.jpg,.jpeg,.png"
                 required
                 className="hidden"
-                onChange={(e) => setFileLabel(e.target.files?.[0]?.name || "")}
+                onChange={async (e) => {
+                  const input = e.target;
+                  const file = input.files?.[0];
+                  if (!file) { setFileLabel(""); return; }
+                  // ضغط الصور تلقائياً قبل الرفع
+                  const finalFile = await compressForUpload(file);
+                  if (finalFile !== file) {
+                    try {
+                      const dt = new DataTransfer();
+                      dt.items.add(finalFile);
+                      input.files = dt.files;
+                    } catch {}
+                  }
+                  setFileLabel(`${finalFile.name} · ${formatKb(finalFile.size)}`);
+                }}
               />
             </label>
           </div>

@@ -3,11 +3,13 @@
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { updateLicense, impersonateOffice } from "@/app/actions/admin";
+import { LicenseRenewDialog } from "@/components/admin/license-renew-dialog";
+import { OfficeDeleteDialog } from "@/components/admin/office-delete-dialog";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { KeyRound, RotateCcw, Power, Archive, UserRoundCog, Users, FileText, Building2, Send, Loader2, Copy, Check, ExternalLink } from "lucide-react";
+import { KeyRound, Power, Archive, UserRoundCog, Users, FileText, Building2, Send, Loader2, Copy, Check, ExternalLink, TriangleAlert } from "lucide-react";
 import { formatDateAr, timeAgoAr } from "@/lib/format";
 import { OFFICE_STATUS_LABELS, LICENSE_STATUS_LABELS, ROLE_LABELS } from "@/lib/constants";
 
@@ -93,7 +95,7 @@ export function OfficeDetail({
       <Card className="border-border/60">
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-extrabold flex items-center gap-2"><KeyRound className="h-4 w-4 text-primary" /> التراخيص والمفاتيح</CardTitle>
-          <CardDescription className="text-xs mt-1">تجديد، إيقاف (يبقى التتبع للعملاء)، أرشفة — كل عملية تُسجَّل في سجل التدقيق</CardDescription>
+          <CardDescription className="text-xs mt-1">تجديد بشهر أو ثلاثة أو ستة أشهر أو سنة، إيقاف (يبقى التتبع للعملاء)، أرشفة — كل عملية تُسجَّل في سجل التدقيق</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {licenses.map((l) => (
@@ -114,15 +116,7 @@ export function OfficeDetail({
                 </div>
               </div>
               <div className="flex flex-wrap gap-2 pt-1 border-t">
-                <Button size="sm" variant="outline" className="gap-1.5 text-xs font-bold h-8 text-emerald-700 border-emerald-300 hover:bg-emerald-50" disabled={pending}
-                  onClick={() => startTransition(async () => {
-                    const res = await updateLicense(l.id, "renew", 365);
-                    if (res.ok) toast.success(res.message);
-                    else toast.error(res.error);
-                  })}
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> تجديد سنة
-                </Button>
+                <LicenseRenewDialog licenseId={l.id} licenseKey={l.key} endDate={l.endDate} officeName={office.name} disabled={pending} />
                 {l.status !== "PENDING" && (
                   <Button size="sm" variant="outline" className="gap-1.5 text-xs font-bold h-8 text-amber-700 border-amber-300 hover:bg-amber-50" disabled={pending}
                     onClick={() => startTransition(async () => {
@@ -184,6 +178,27 @@ export function OfficeDetail({
               </TableBody>
             </Table>
           </div>
+        </CardContent>
+      </Card>
+      {/* منطقة الخطر: حذف نهائي بكل البيانات */}
+      <Card className="border-rose-200">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm font-extrabold flex items-center gap-2 text-rose-700"><TriangleAlert className="h-4 w-4" /> منطقة الخطر</CardTitle>
+          <CardDescription className="text-xs mt-1">
+            حذف المكتب نهائياً بكل بياناته (المستخدمون والعملاء والطلبات والمالية والتراخيص) — لا يمكن الاستعادة. يُستخدم لإزالة المكاتب التجريبية قبل الإطلاق أو إزالة مكتب أُنشئ بالخطأ.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <OfficeDeleteDialog
+            officeId={office.id}
+            officeName={office.name}
+            usersCount={users.length}
+            customersCount={stats.customersCount}
+            requestsCount={stats.requestsCount}
+            servicesCount={stats.servicesCount}
+            disabled={pending}
+            redirectAfter="/admin/offices"
+          />
         </CardContent>
       </Card>
     </div>

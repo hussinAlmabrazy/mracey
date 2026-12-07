@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Upload, Send, Loader2, XCircle, Star, CloudUpload, FileQuestion } from "lucide-react";
 import { timeAgoAr } from "@/lib/format";
+import { compressForUpload, formatKb, SINGLE_FILE_LIMIT_MB } from "@/lib/upload-client";
 
 type CommentRow = { id: string; authorName: string; authorType: string; body: string; createdAt: Date };
 
@@ -107,6 +108,7 @@ function UploadMissing({ requestId, docId, name }: { requestId: string; docId: s
   const [pending, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
   const [fileName, setFileName] = useState("");
+  const [fileInfo, setFileInfo] = useState("");
 
   return (
     <form
@@ -116,7 +118,7 @@ function UploadMissing({ requestId, docId, name }: { requestId: string; docId: s
         const fd = new FormData(e.currentTarget);
         startTransition(async () => {
           const res = await uploadClientDocument(requestId, fd);
-          if (res.ok) { toast.success(res.message); formRef.current?.reset(); setFileName(""); }
+          if (res.ok) { toast.success(res.message); formRef.current?.reset(); setFileName(""); setFileInfo(""); }
           else toast.error(res.error);
         });
       }}
@@ -126,13 +128,30 @@ function UploadMissing({ requestId, docId, name }: { requestId: string; docId: s
       <input type="hidden" name="name" value={name} />
       <div className="min-w-0 flex-1">
         <p className="text-xs font-bold truncate">{name}</p>
-        <p className="text-[10px] text-muted-foreground">{fileName || "PDF / JPG / PNG"}</p>
+        <p className="text-[10px] text-muted-foreground truncate">{fileInfo || fileName || "PDF / JPG / PNG"}</p>
       </div>
       <label className="cursor-pointer rounded-lg border-2 border-dashed border-amber-300 hover:border-amber-400 px-3 py-2 text-[10px] font-bold text-amber-800 transition-colors shrink-0">
         <CloudUpload className="h-4 w-4 mx-auto mb-0.5" />
         {fileName ? "تغيير" : "اختر"}
-        <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,image/*" capture="environment" className="hidden" required
-          onChange={(e) => setFileName(e.target.files?.[0]?.name || "")}
+        <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,image/*" className="hidden" required
+          onChange={async (e) => {
+            const input = e.target;
+            const file = input.files?.[0];
+            if (!file) { setFileName(""); setFileInfo(""); return; }
+            // ضغط الصور تلقائياً قبل الرفع لتجنب حدود حجم الرفع السحابية
+            const finalFile = await compressForUpload(file);
+            if (finalFile !== file) {
+              try {
+                const dt = new DataTransfer();
+                dt.items.add(finalFile);
+                input.files = dt.files;
+              } catch {}
+            }
+            setFileName(finalFile.name);
+            setFileInfo(finalFile.size > SINGLE_FILE_LIMIT_MB * 1024 * 1024
+              ? `⚠ ${formatKb(finalFile.size)} — كبير جداً، استخدم ملفاً أصغر`
+              : `✓ ${formatKb(finalFile.size)}`);
+          }}
         />
       </label>
       <Button type="submit" size="sm" className="h-9 px-3 font-bold gap-1 text-xs shrink-0" disabled={pending || !fileName}>
