@@ -61,7 +61,6 @@ export default async function LandingPage() {
             <a href="#features" className="hover:text-foreground transition-colors">المميزات</a>
             <a href="#how" className="hover:text-foreground transition-colors">كيف يعمل</a>
             <a href="#offices" className="hover:text-foreground transition-colors">المكاتب</a>
-            <a href="#demo" className="hover:text-foreground transition-colors">حساب تجريبي</a>
           </nav>
           <div className="flex items-center gap-2">
             <Button asChild variant="ghost" size="sm" className="gap-1.5">
@@ -235,42 +234,6 @@ export default async function LandingPage() {
           {offices.length === 0 && (
             <Card className="sm:col-span-2 lg:col-span-3"><CardContent className="p-8 text-center text-muted-foreground text-sm">لا توجد مكاتب نشطة بعد — سجّل دخولك كمدير منصة لإنشاء أول مكتب.</CardContent></Card>
           )}
-        </div>
-      </section>
-
-      {/* حساب تجريبي */}
-      <section id="demo" className="border-t bg-gradient-to-b from-teal-50/50 to-background">
-        <div className="mx-auto max-w-6xl px-4 py-14 sm:py-18">
-          <Card className="border-amber-200/70 bg-amber-50/40">
-            <CardContent className="p-5 sm:p-6">
-              <div className="flex items-start gap-3 mb-4">
-                <div className="h-9 w-9 rounded-xl bg-amber-100 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
-                  <KeyRound className="h-4.5 w-4.5" />
-                </div>
-                <div>
-                  <h3 className="font-extrabold">حسابات تجريبية جاهزة للاستكشاف</h3>
-                  <p className="text-xs text-muted-foreground mt-1">بيانات كاملة: مكتب نشط بخدمات وطلبات في مختلف الحالات، مع ملف شحنة جمركية وحسابات مالية</p>
-                </div>
-              </div>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-                {[
-                  { role: "مدير المنصة", email: "admin@marsaa.ye", pass: "Admin@2026", href: "/admin/login" },
-                  { role: "مدير المكتب", email: "admin@redsea-clearance.ye", pass: "Office@2026", href: "/office/login" },
-                  { role: "موظف/مراجع", email: "sara@redsea-clearance.ye", pass: "Staff@2026", href: "/office/login" },
-                  { role: "مخلص ميداني", email: "broker@redsea-clearance.ye", pass: "Broker@2026", href: "/office/login" },
-                  { role: "محاسب المكتب", email: "accountant@redsea-clearance.ye", pass: "Acc@2026", href: "/office/login" },
-                  { role: "عميل (بوابة red-sea)", email: "client@alnoor.ye", pass: "Client@2026", href: "/o/red-sea/auth/login" },
-                ].map((c) => (
-                  <div key={c.email} className="rounded-lg border bg-card p-3 flex flex-col gap-1.5">
-                    <span className="font-bold text-[11px] text-teal-800">{c.role}</span>
-                    <code className="text-muted-foreground nums break-all" dir="ltr">{c.email}</code>
-                    <code className="text-muted-foreground/80 nums" dir="ltr">{c.pass}</code>
-                    <Link href={c.href} className="text-teal-700 font-bold hover:underline mt-0.5 text-[11px]">تسجيل الدخول ←</Link>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
         </div>
       </section>
 

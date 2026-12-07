@@ -24,8 +24,10 @@ import { ArrowRight, User, Phone, Mail, Clock, Link2, CheckCircle2, Eye } from "
 
 export const dynamic = "force-dynamic";
 
-export default async function RequestDetailsPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function RequestDetailsPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
+  const query = await searchParams;
+  const fileWarnCount = parseInt(String(query.filewarn || "0")) || 0;
   const session = await getUserSession();
   if (!session?.officeId) notFound();
   const officeId = session.officeId;
@@ -129,7 +131,9 @@ export default async function RequestDetailsPage({ params }: { params: Promise<{
   const waPresets = await buildRequestWaPresets({
     officeId,
     vars: waVars,
-    signature: `\n\n— ${office?.name ?? ""}`.trim(),
+    // توقيع نظيف بلا مسافات بادئة/خاتمة — وحدة القوالب هي التي تضيف الفاصل
+    // (سطرين جدد) بينه وبين متن الرسالة حتى لا يلتصق أي محرف بنهاية رابط التتبع
+    signature: `— ${office?.name ?? ""}`.trim(),
   });
 
   const waPhone = sanitizeWaPhone(req.customer.whatsapp || req.customer.phone);
@@ -137,6 +141,12 @@ export default async function RequestDetailsPage({ params }: { params: Promise<{
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-5 max-w-7xl mx-auto">
+      {/* تنبيه تعذّر تخزين مرفقات عند الإنشاء — يمكن رفعها يدوياً من تبويب المستندات */}
+      {fileWarnCount > 0 && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 p-3.5 text-xs font-medium leading-relaxed">
+          ⚠ أُنشئ الطلب بنجاح، لكن تعذّر تخزين {fileWarnCount} من المرفقات المرفوعة — يمكنك إعادة رفعها الآن من تبويب «المستندات» أدناه أو مطالبة العميل برفعها من رابط التتبع.
+        </div>
+      )}
       {/* الرأس */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2 min-w-0">

@@ -13,8 +13,11 @@ export const dynamic = "force-dynamic";
 
 export default async function PublicTrackingPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
+  // تحصين الرابط من محارف عالقة عند النسخ (شرطة — / مسافة / محارف اتجاهية RTL)
+  // رموز التتبع تتكون من أرقام وحروف لاتينية فقط، لذا الإبقاء عليها وحدها آمن تماماً
+  const cleanCode = code.replace(/[^a-zA-Z0-9]/g, "");
   const req = await db.request.findUnique({
-    where: { trackingCode: code },
+    where: { trackingCode: cleanCode },
     include: {
       office: { select: { name: true, slug: true, brandColor: true, logoPath: true, phone: true, whatsapp: true } },
       service: { include: { stages: { orderBy: { sortOrder: "asc" } } } },

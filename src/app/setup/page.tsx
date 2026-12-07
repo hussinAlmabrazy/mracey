@@ -13,7 +13,7 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
-/** بطاقة إرشادية حين لا يوجد اتصال بقاعدة بيانات إطلاقاً (متغيرات ناقصة في Vercel) */
+/** بطاقة إرشادية حين لا يوجد اتصال بقاعدة بيانات إطلاقاً (متغيرات ناقصة في مزوّد الاستضافة) */
 function DbDownCard() {
   return (
     <Card className="shadow-xl border-amber-200">
@@ -41,7 +41,7 @@ function DbDownCard() {
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-teal-600 text-white text-xs font-bold">2</span>
             <span>
-              في Vercel: <span className="font-bold">Settings → Environment Variables</span> — أضف الثلاثة:
+              في مزوّد الاستضافة (Vercel: <span className="font-bold">Settings → Environment Variables</span> | Netlify: <span className="font-bold">Project configuration → Environment variables</span>) — أضف الثلاثة:
               <span className="block mt-1 font-mono text-xs bg-muted rounded-lg p-2" dir="ltr">
                 TURSO_DATABASE_URL{"\n"}TURSO_AUTH_TOKEN{"\n"}AUTH_SECRET
               </span>
@@ -49,7 +49,7 @@ function DbDownCard() {
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-teal-600 text-white text-xs font-bold">3</span>
-            <span>من <span className="font-bold">Deployments</span> → آخر نشر → قائمة <span className="font-bold">⋯</span> → <span className="font-bold">Redeploy</span> ثم افتح الموقع من جديد</span>
+            <span>أعد النشر: Vercel: <span className="font-bold">Deployments → ⋯ → Redeploy</span> | Netlify: <span className="font-bold">Deploys → Trigger deploy</span> — ثم افتح الموقع من جديد</span>
           </li>
         </ol>
         <div className="mt-5 flex justify-center">
